@@ -21,6 +21,18 @@ namespace TFModFortRiseTournament
     private static readonly Vector2 TournamentPos = new Vector2(160f, 140f);
     private static readonly Vector2 CoopPos = new Vector2(245f, 140f);
 
+    // Avec TF.EX (DShad.TF.EX), le centre de la rangee est pris par son bouton NETPLAY
+    // (220,140) et le Coop devient un petit bouton (290,180). Trois grands boutons n'y
+    // tiennent pas (essaye : le titre agrandi du bouton choisi recouvre ses voisins) :
+    // un petit bouton Tournoi va dans la colonne de droite, au-dessus du petit Coop.
+    private static readonly Vector2 TournamentPosEx = new Vector2(290f, 120f);
+
+    // Champ prive "toAdd" de Monocle.Layer : les entites ajoutees mais pas encore
+    // inserees. CreateMain y depose ses boutons, et d'autres mods (TF.EX, TF.Replay)
+    // les y cherchent dans leur propre postfix.
+    private static readonly FieldInfo LayerToAddField =
+      typeof(Layer).GetField("toAdd", BindingFlags.NonPublic | BindingFlags.Instance);
+
     // Champ privé "tweenTo" de MainModeButton (cible du tween d'entrée).
     private static readonly FieldInfo TweenToField =
       typeof(MainModeButton).GetField("tweenTo", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -32,7 +44,9 @@ namespace TFModFortRiseTournament
     {
       harmony.Patch(
           AccessTools.DeclaredMethod(typeof(MainMenu), nameof(MainMenu.CreateMain)),
-          postfix: new HarmonyMethod(CreateMain_patch)
+          // En dernier : TF.EX remplace le bouton Coop dans son propre postfix, et l'ordre
+          // des postfixes entre mods change a chaque lancement.
+          postfix: new HarmonyMethod(CreateMain_patch) { priority = Priority.Last }
       );
       harmony.Patch(
           AccessTools.DeclaredMethod(typeof(MainMenu), nameof(MainMenu.Begin)),
@@ -82,27 +96,91 @@ namespace TFModFortRiseTournament
       }
     }
 
+    /// <summary>
+    /// Boutons du menu, en attente d'insertion ou deja inseres. Surtout ne PAS appeler
+    /// UpdateEntityLists pour les trouver : cela vide les files "toAdd", et le postfix
+    /// CreateMain de TF.Replay, qui y cherche le bouton Trials, plantait le jeu (NRE).
+    /// </summary>
+    private static List<MenuItem> MenuItems(MainMenu self)
+    {
+      var items = new List<MenuItem>();
+      foreach (var layer in self.Layers.Values)
+      {
+        if (LayerToAddField?.GetValue(layer) is List<Entity> toAdd)
+        {
+          foreach (var entity in toAdd)
+            if (entity is MenuItem m && !items.Contains(m))
+              items.Add(m);
+        }
+        foreach (var m in layer.GetList<MenuItem>())
+          if (!items.Contains(m))
+            items.Add(m);
+      }
+      return items;
+    }
+
     private static void CreateMain_patch(MainMenu __instance)
     {
-      MainMenu self = __instance;
+      try
+      {
+        Inject(__instance);
+      }
+      catch (System.Exception e)
+      {
+        Logger.Error("Tournament button: injection failed: " + e);
+      }
+    }
 
-      // Les boutons viennent d'être ajoutés en attente : on flush pour pouvoir les
-      // retrouver et les recâbler.
-      self.UpdateEntityLists();
-
+    private static void Inject(MainMenu self)
+    {
       FightButton fight = null;
       CoOpButton coop = null;
-      foreach (var item in self.Layers[-1].GetList<MenuItem>())
+      MenuItem netplay = null;     // TF.EX : NetplayButton
+      MenuItem compactCoop = null; // TF.EX : CompactCoOpButton
+      foreach (var item in MenuItems(self))
       {
+        string typeName = item.GetType().Name;
         if (fight == null && item is FightButton f)
           fight = f;
         else if (coop == null && item is CoOpButton c)
           coop = c;
+        else if (netplay == null && typeName == "NetplayButton")
+          netplay = item;
+        else if (compactCoop == null && typeName == "CompactCoOpButton")
+          compactCoop = item;
       }
 
-      if (fight == null || coop == null)
+      if (fight == null)
       {
-        Logger.Info("Tournament button: could not find Versus/Coop buttons, skipping injection");
+        Logger.Info("Tournament button: could not find the Versus button, skipping injection");
+        return;
+      }
+
+      if (netplay != null)
+      {
+        // Disposition TF.EX : Versus / Netplay, et a droite Tournoi au-dessus de Coop.
+        var tournamentEx = new CompactTournamentModeButton(TournamentPosEx, new Vector2(480f, TournamentPosEx.Y));
+        self.Add(tournamentEx);
+
+        netplay.RightItem = tournamentEx;
+        tournamentEx.LeftItem = netplay;
+        if (compactCoop != null)
+        {
+          tournamentEx.DownItem = compactCoop;
+          compactCoop.UpItem = tournamentEx;
+        }
+        else
+        {
+          tournamentEx.DownItem = netplay.DownItem;
+        }
+
+        Logger.Info("Tournament mode button injected above Coop (TF.EX layout)");
+        return;
+      }
+
+      if (coop == null)
+      {
+        Logger.Info("Tournament button: could not find the Coop button, skipping injection");
         return;
       }
 

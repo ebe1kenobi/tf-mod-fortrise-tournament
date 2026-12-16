@@ -20,7 +20,12 @@ namespace TFModFortRiseTournament.Tournament
     private float imageY;
 
     public TournamentModeButton(Vector2 position, Vector2 tweenFrom)
-      : base(position, tweenFrom, "TOURNAMENT", "2-16 ARCHERS")
+      : this(position, tweenFrom, "2-16 ARCHERS")
+    {
+    }
+
+    protected TournamentModeButton(Vector2 position, Vector2 tweenFrom, string subtitle)
+      : base(position, tweenFrom, "TOURNAMENT", subtitle)
     {
       Subtexture icon = TFModFortRiseTournamentModule.TournamentIcon;
       if (icon == null)
@@ -105,6 +110,50 @@ namespace TFModFortRiseTournament.Tournament
         imageY = value;
         if (image != null) image.Y = value;
       }
+    }
+  }
+
+  /// <summary>
+  /// Version reduite du bouton, a l'echelle du petit bouton CO-OP de TF.EX : quand
+  /// TF.EX est charge, son bouton NETPLAY occupe le centre de la rangee et trois grands
+  /// boutons ne tiennent plus (le titre agrandi du bouton choisi recouvre ses voisins).
+  /// Les proprietes rendent des constantes : la classe de base peut les lire des son
+  /// constructeur, avant tout champ de la sous-classe.
+  /// </summary>
+  public class CompactTournamentModeButton : TournamentModeButton
+  {
+    private const float CompactScale = 0.65f;
+
+    public CompactTournamentModeButton(Vector2 position, Vector2 tweenFrom)
+      : base(position, tweenFrom, "")
+    {
+    }
+
+    public override float BaseScale => CompactScale;
+    public override float BaseTextScale => 1f;
+    public override float AddYMult => CompactScale;
+    public override bool Rotate => false;
+
+    // Le titre passe de BaseTextScale a BaseTextScale + 1 quand le bouton est choisi :
+    // a x2, "TOURNAMENT" sortait de l'ecran a droite. On le borne a x1.4, et on le
+    // pousse vers la gauche s'il deborde encore du bord (320).
+    private const float SelectedTextScale = 1.4f;
+    private const float RightLimit = 316f;
+    private static readonly System.Reflection.FieldInfo TitleField =
+      typeof(MainModeButton).GetField("title", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+    public override void Update()
+    {
+      base.Update();
+      if (!(TitleField?.GetValue(this) is OutlineText title))
+        return;
+
+      if (title.Scale.X > SelectedTextScale)
+        title.Scale = Vector2.One * SelectedTextScale;
+
+      float halfWidth = TFGame.Font.MeasureString("TOURNAMENT").X * title.Scale.X / 2f;
+      float overflow = X + halfWidth - RightLimit;
+      title.X = overflow > 0f ? -overflow : 0f;
     }
   }
 }
