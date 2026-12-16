@@ -1,6 +1,6 @@
 {
   "name": "Tournament",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "ebe1.kenobi",
   "description": "Tournament",
   "dll": "TFModFortRiseTournament.dll",
@@ -15,5 +15,10 @@
       "name": "Archer",
       "version": "1.1.0"
     }
-  ]
+  ],
+  "update": {
+    "gamebanana": {
+      "id": 713345
+    }
+  }
 }
